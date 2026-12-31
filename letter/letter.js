@@ -25,8 +25,8 @@ let seed = 311227;            // seeded random: the same rose every time
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
 /* ---------- the envelope, "painted" with tiny letters ---------- */
-// colour(x, y) returns [red, green, blue], or null outside the shape
-function typePaint(canvas, w, h, colour) {
+// colour(x, y) returns [red, green, blue], or null outside the shape. back: how dark it is behind the letters
+function typePaint(canvas, w, h, colour, back = () => 0.42) {
   canvas.width = w * 3; canvas.height = h * 3;
   canvas.style.width = w + "px"; canvas.style.height = h + "px";
   const g = canvas.getContext("2d");
@@ -37,7 +37,7 @@ function typePaint(canvas, w, h, colour) {
   for (let y = 2; y < h; y += 4) for (let x = 1.6; x < w; x += 3.2) {
     const c = colour(x, y);
     if (!c) continue;
-    g.fillStyle = `rgb(${c.map((v) => v * 0.42)})`;
+    g.fillStyle = `rgb(${c.map((v) => v * back(x, y))})`;
     g.fillRect(x - 1.7, y - 2.1, 3.4, 4.2);
     g.fillStyle = `rgb(${c})`;
     g.fillText(text[n++ % text.length], x, y);
@@ -61,16 +61,25 @@ typePaint($("heart"), 66, 60, (x, y) => {
   return [205 + 50 * shine, 28 + 130 * shine, 48 + 120 * shine];
 });
 
+// the paper: cream, woven from pale letters, with loose white letters all along its edge
+{
+  const w = 280, h = 184, paper = document.createElement("canvas");
+  const edge = (x, y) => x < 4 || x > w - 4 || y < 5 || y > h - 5;
+  typePaint(paper, w, h, (x, y) => (edge(x, y) ? [240, 232, 218] : [250, 240, 220]), (x, y) => (edge(x, y) ? 0.12 : 0.885));
+  $("card").style.backgroundImage = `url(${paper.toDataURL()})`;
+}
+
 /* ---------- one rose, as points in 3D (z is up, y is towards the viewer) ---------- */
+const PETALS = 72, TURNS = 13.5;                                 // petals per rose, and turns of the spiral
 const S = 128;                // size of the flower before it is scaled into the bouquet
-// A known rose formula: one long spiral sheet whose edge waves in and out to make about 30 petals.
+// A known rose formula, changed for more and sharper petals: one long spiral sheet whose edge rises to a point on each petal.
 // q goes along the spiral (outside → heart), x from the centre to the rim.
 function rosePoint(x, q) {
-  const th = -TAU + q * 17 * Math.PI;
-  const wave = ((3.6 * th) % TAU + TAU) % TAU;
-  const X = 1 - 0.5 * (1.25 * (1 - wave / Math.PI) ** 2 - 0.25) ** 2;
+  const petal = q * PETALS, side = Math.abs((petal % 1) * 2 - 1);                // side: 0 at the petal's point, 1 where two petals meet
+  const th = -TAU + q * TURNS * TAU;
+  const X = 1 - 0.3 * side ** 1.25 - 0.16 * side ** 7;
   return {
-    X, x, phi: Math.PI / 2 * Math.exp(-th / (8 * Math.PI)), sin: Math.sin(th), cos: Math.cos(th),
+    X, x, phi: Math.PI / 2 * Math.exp(-th / (TURNS * 0.94 * Math.PI)), sin: Math.sin(th), cos: Math.cos(th),
     curl: 1.95653 * x * x * (1.27689 * x - 1) ** 2,
   };
 }
@@ -84,16 +93,17 @@ function roseOnScreen(p, open, yaw) {
 }
 const mix = (a, b, k) => a.map((v, i) => Math.round(clamp(lerp(v, b[i], k) / 255) * 255));
 
-const ACROSS = 5, ALONG = 238, PER_PETAL = 5;
-const grid = Array.from({ length: ALONG + 1 }, (_, i) => Array.from({ length: ACROSS + 1 }, (_, j) => rosePoint(j / ACROSS, i / ALONG)));
-const rimStars = Array.from({ length: 153 }, (_, i) => rosePoint(1, i / 153));
+const ALONG = PETALS * 8;
+const BANDS = [0, 0.6, 0.78, 0.9, 1], ACROSS = BANDS.length - 1;  // finer near the edge, the part we see
+const grid = Array.from({ length: ALONG + 1 }, (_, i) => BANDS.map((x) => rosePoint(x, i / ALONG)));
+const rimStars = Array.from({ length: PETALS }, (_, i) => rosePoint(1, (i + 0.5) / PETALS))    // one on each petal's point;
 const sparkle = Array.from({ length: 2600 }, () => ({ p: rosePoint(Math.sqrt(rnd()), Math.pow(rnd(), 1.35)), k: rnd() }));
 
 // three kinds of rose: [red, green, blue] in the shadows, in the light, and on the edges
 const KINDS = [
-  { dark: [34, 3, 14], light: [198, 26, 64], edge: [255, 185, 198], yaw: 0.2 },      // red
-  { dark: [92, 20, 50], light: [240, 122, 158], edge: [255, 226, 234], yaw: 1.5 },   // pink
-  { dark: [128, 66, 62], light: [252, 220, 204], edge: [255, 250, 242], yaw: 2.8 },  // ivory
+  { dark: [38, 2, 14], light: [222, 26, 60], edge: [255, 178, 188], yaw: 0.2 },      // red
+  { dark: [52, 10, 84], light: [186, 92, 246], edge: [238, 200, 255], yaw: 1.5 },    // purple
+  { dark: [10, 20, 88], light: [58, 134, 250], edge: [190, 222, 255], yaw: 2.8 },    // blue
 ];
 KINDS.forEach((kind) => { kind.canvas = document.createElement("canvas"); });
 
@@ -107,11 +117,12 @@ function paintRose(kind, open, lines) {
   cv.width = BOX.w * k; cv.height = BOX.h * k;                   // also clears it
   g.setTransform(k, 0, 0, k, -BOX.x * k, -BOX.y * k);
   g.lineJoin = "round";
-  const at = grid.map((row) => row.map((p) => roseOnScreen(p, open, kind.yaw)));
+  const step = open < 1 || lines < 1 ? 2 : 1;                    // half the detail while it moves
+  const at = grid.map((row, i) => (i % step ? null : row.map((p) => roseOnScreen(p, open, kind.yaw))));
   const tiles = [];
-  for (let i = 0; i < ALONG; i++) for (let j = 0; j < ACROSS; j++) {
-    const q = [at[i][j], at[i + 1][j], at[i + 1][j + 1], at[i][j + 1]];
-    const light = (0.1 + 0.9 * ((j + 0.5) / ACROSS) ** 2.8) * (0.35 + 0.65 * grid[i][j].X);
+  for (let i = 0; i < ALONG; i += step) for (let j = 0; j < ACROSS; j++) {
+    const q = [at[i][j], at[i + step][j], at[i + step][j + 1], at[i][j + 1]];
+    const light = 1.15 * ((BANDS[j] + BANDS[j + 1]) / 2) ** 5 * (0.3 + 0.7 * grid[i][j].X);
     tiles.push({ q, light, rim: j === ACROSS - 1, depth: q[0][2] + q[1][2] + q[2][2] + q[3][2] });
   }
   tiles.sort((a, b) => a.depth - b.depth);                       // far ones first, so near petals cover them
@@ -127,7 +138,7 @@ function paintRose(kind, open, lines) {
     for (const n of [c, c - 1, c + 1, c - COLS, c + COLS]) nearest[n] = Math.max(nearest[n], depth / 4);
     if (!rim) return;
     g.strokeStyle = `rgba(${kind.edge}, ${0.35 + 0.55 * lines})`;
-    g.lineWidth = 1.8;
+    g.lineWidth = 1.5;
     g.beginPath(); g.moveTo(q[3][0], q[3][1]); g.lineTo(q[2][0], q[2][1]); g.stroke();
   });
   const seen = (p) => p[2] > nearest[cellOf(p)] - 14;
@@ -139,7 +150,7 @@ function paintRose(kind, open, lines) {
   g.globalCompositeOperation = "lighter";
   g.globalAlpha = lines;
   rimStars.forEach((s, i) => {
-    const p = roseOnScreen(s, open, kind.yaw), r = i % PER_PETAL === 2 ? 10 : 6;
+    const p = roseOnScreen(s, open, kind.yaw), r = i % 3 ? 6 : 10;
     if (seen(p)) g.drawImage(glow, p[0] - r, p[1] - r, r * 2, r * 2);
   });
 }
@@ -147,7 +158,7 @@ function paintRose(kind, open, lines) {
 /* ---------- the bouquet ---------- */
 const DOWN = 30;              // moves the bouquet and 2027 down, to centre them on the screen
 const TIE = [0, 175];         // where the ribbon holds the stems
-// kind (0 red, 1 pink, 2 ivory), position, size. Later ones are drawn in front.
+// kind (0 red, 1 purple, 2 blue), position, size. Later ones are drawn in front.
 const ROSES = [
   [2, 0, -152, 0.38], [0, -68, -128, 0.4], [1, 68, -128, 0.4],
   [1, -112, -46, 0.4], [2, 112, -46, 0.4], [2, -62, 18, 0.38], [0, 64, 20, 0.4], [0, 0, -58, 0.5],
@@ -203,6 +214,7 @@ YEAR.forEach((digit) => {
     addPoint([lerp(digit[n][0], digit[n + 1][0], k) + rnd() * 4 - 2, lerp(digit[n][1], digit[n + 1][1], k) + rnd() * 4 - 2], [255, 214, 140]);
   }
 });
+let polished = false, turn = 0;
 const twinkles = Array.from({ length: 34 }, () => points[Math.floor(rnd() * points.length)]);
 
 /* ---------- sky ---------- */
@@ -382,6 +394,7 @@ function drawBouquet(t) {
   if (solid > 0) {
     // repaint at most one kind of rose per frame while they open: lighter for the phone
     const wanted = open + lines, late = KINDS.filter((kind) => kind.painted !== wanted);
+    if (sharpness < 2 && turn++ % 2 && late.every((kind) => kind.painted !== null)) late.length = 0;            // slow phone: only every other frame
     const missing = late.filter((kind) => kind.painted === null);
     (missing.length ? missing : late.sort((a, b) => a.painted - b.painted).slice(0, 1)).forEach((kind) => {
       paintRose(kind, open, lines); kind.painted = wanted;
@@ -414,9 +427,13 @@ function update(t) {                                             // t = seconds 
   const typed = Math.min(MESSAGE.length, Math.floor(Math.max(0, t - OPENING) / 0.055));
   if (card.dataset.typed !== String(typed)) {
     card.dataset.typed = typed;
-    const soon = document.createElement("span"), line = document.createElement("div");
-    soon.className = "soon"; soon.textContent = MESSAGE.slice(typed);
-    line.append(MESSAGE.slice(0, typed), soon);
+    const line = document.createElement("div"), wish = MESSAGE.indexOf("Happy");
+    const part = (name, text) => { const e = document.createElement("span"); e.className = name; e.textContent = text; line.append(e); };
+    const cut = wish < 0 ? MESSAGE.length : wish;                // "Happy New Year" is written in red
+    part("", MESSAGE.slice(0, Math.min(typed, cut)));
+    part("red", MESSAGE.slice(cut, Math.max(typed, cut)));
+    part("cursor", "");
+    part("soon", MESSAGE.slice(typed));
     card.replaceChildren(line);
   }
   timer.classList.toggle("gone", t < OPENING || t >= ROSE_AT);
@@ -438,6 +455,12 @@ function keepSmooth(ms) {
 }
 (function frame(ms) {
   const t = tapped === null ? -1 : (ms - tapped) / 1000;
+  if (t > ROSE_AT + 8.5 && !polished) {                          // nothing moves much any more: use every pixel of a good screen
+    polished = true;
+    sharpness = sharpness === 2 ? 3 : 2;                         // 2 again if the phone had to slow down before
+    frames = 0;
+    resize();
+  }
   if (t > ROSE_AT) keepSmooth(ms);                               // before drawing: it can resize the canvas, which clears it
   ctx.setTransform(dpr * scale, 0, 0, dpr * scale, canvas.width / 2, canvas.height / 2);
   drawSky(ms / 1000);

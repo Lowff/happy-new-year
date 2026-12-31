@@ -24,12 +24,16 @@
   #heart { left: 117px; top: 82px; animation: beat 1.6s ease-in-out infinite; transition: opacity .35s; }
   @keyframes beat { 0%, 40%, 100% { scale: 1; } 15% { scale: 1.13; } 28% { scale: 1.03; } }
   #card {
-    left: 13px; top: 8px; width: 274px; height: 180px; box-sizing: border-box; padding: 16px 14px;
+    left: 10px; top: 6px; width: 280px; height: 184px; box-sizing: border-box; padding: 16px 14px;
     display: grid; align-content: center; text-align: center; text-wrap: balance;
-    background: linear-gradient(#fbf3e2, #efe2c8); color: #3a2320; border-radius: 3px; visibility: hidden;
+    background-size: 100% 100%; color: #3a2320; visibility: hidden;
     font: 700 29px/1.25 "Dancing Script", "Segoe Script", cursive;
     transition: transform 1.1s .75s cubic-bezier(.3, 0, .2, 1), visibility 0s .4s;
   }
+  #card::before { content: ""; position: absolute; inset: 11px 10px; border: 4px double rgba(110, 70, 60, .5); }
+  #card .red { color: #b3202f; }
+  #card .cursor { border-right: 2px solid #b3202f; margin-right: -2px; animation: blink 1s steps(2, jump-none) infinite; }
+  @keyframes blink { from { opacity: 1; } to { opacity: 0; } }
   #card .soon { visibility: hidden; }                          /* keeps the layout still while it types */
   .open #heart { opacity: 0; }
   .open #flap { transform: rotateX(180deg); z-index: 1; filter: brightness(.55); }
