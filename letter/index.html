@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#04040c">
+<title>A letter for you</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=UnifrakturCook:wght@700&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #04040c; }
+  #sky { position: fixed; inset: 0; width: 100%; height: 100%; }
+  #letter {
+    position: fixed; left: 50%; top: 50%; width: 300px; height: 195px; margin: -97px 0 0 -150px; padding: 0;
+    border: 0; background: none; cursor: pointer; perspective: 900px; -webkit-tap-highlight-color: transparent;
+    transition: transform 1.2s cubic-bezier(.3, 0, .2, 1), opacity .6s;
+  }
+  #letter:focus-visible { outline: 2px solid #ffd9d9; outline-offset: 10px; }
+  #letter > * { position: absolute; left: 0; top: 0; }
+  #back { z-index: 0; } #card { z-index: 2; } #front { z-index: 3; } #flap { z-index: 4; } #heart { z-index: 5; }
+  #flap { transform-origin: top; transition: transform .8s ease-in-out, z-index 0s .4s, filter .8s; }
+  #heart { left: 117px; top: 82px; animation: beat 1.6s ease-in-out infinite; transition: opacity .35s; }
+  @keyframes beat { 0%, 40%, 100% { scale: 1; } 15% { scale: 1.13; } 28% { scale: 1.03; } }
+  #card {
+    left: 13px; top: 8px; width: 274px; height: 180px; box-sizing: border-box; padding: 16px 14px;
+    display: grid; align-content: center; text-align: center; text-wrap: balance;
+    background: linear-gradient(#fbf3e2, #efe2c8); color: #3a2320; border-radius: 3px; visibility: hidden;
+    font: 700 28px/1.22 "UnifrakturCook", "Old English Text MT", serif;
+    transition: transform 1.1s .75s cubic-bezier(.3, 0, .2, 1), visibility 0s .4s;
+  }
+  #card .soon { visibility: hidden; }                          /* keeps the layout still while it types */
+  .open #heart { opacity: 0; }
+  .open #flap { transform: rotateX(180deg); z-index: 1; filter: brightness(.55); }
+  .open #card { transform: translateY(-168px); visibility: visible; }
+  #letter.open { transform: translateY(70px); cursor: default; }
+  #letter.gone, #timer.gone { opacity: 0; }
+  #hint, #timer {
+    position: fixed; left: 0; right: 0; text-align: center; margin: 0; pointer-events: none; transition: opacity .6s;
+  }
+  #hint { top: calc(50% + 135px); color: #e9c9c9; font: 16px system-ui, sans-serif; letter-spacing: .06em; }
+  #timer { top: calc(50% + 200px); color: #ff8f9c; font: 700 64px/1 "UnifrakturCook", serif; text-shadow: 0 0 26px rgba(255, 70, 100, .7); }
+</style>
+</head>
+<body>
+<canvas id="sky" role="img" aria-label="A rose drawn with stars"></canvas>
+<button id="letter" type="button" aria-label="Open the letter">
+  <canvas id="back"></canvas><div id="card" aria-live="polite"></div><canvas id="front"></canvas><canvas id="flap"></canvas><canvas id="heart"></canvas>
+</button>
+<p id="hint">tap the letter</p>
+<p id="timer" class="gone"></p>
+<script src="letter.js"></script>
+</body>
+</html>
