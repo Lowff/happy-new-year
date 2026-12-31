@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#050816">
+<title>Happy New Year</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=UnifrakturCook:wght@700&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #050816; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+  h1 {
+    position: fixed; inset: 0; margin: 0; display: grid; place-content: center; text-align: center;
+    font: 700 clamp(68px, 21vw, 130px)/1.02 "UnifrakturCook", "Old English Text MT", serif;
+    color: #fff1d6; text-shadow: 0 0 34px rgba(255, 200, 130, .55);
+    pointer-events: none; will-change: transform;
+  }
+  button {
+    position: fixed; left: 50%; bottom: calc(13% + env(safe-area-inset-bottom)); transform: translateX(-50%);
+    padding: 15px 34px; border-radius: 99px; border: 1px solid rgba(255, 225, 180, .45);
+    background: rgba(255, 225, 180, .08); color: #ffe9c9; cursor: pointer;
+    font: 500 17px system-ui, sans-serif; letter-spacing: .06em;
+    box-shadow: 0 0 30px rgba(255, 190, 110, .18), inset 0 1px 0 rgba(255, 255, 255, .25);
+    transition: opacity .4s;
+  }
+  button:focus-visible { outline: 2px solid #ffe9c9; outline-offset: 4px; }
+  button:disabled { opacity: 0; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas role="img" aria-label="Stars turning around the North Star and drawing a flower"></canvas>
+<h1><span>Happy</span> <span>New</span> <span>Year</span></h1>
+<button type="button">click here</button>
+<script src="stars.js"></script>
+</body>
+</html>
