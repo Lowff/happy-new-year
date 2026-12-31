@@ -342,10 +342,11 @@ function keepSmooth(ms) {
 }
 (function frame(ms) {
   const t = tapped === null ? -1 : (ms - tapped) / 1000;
+  if (t > ROSE_AT) keepSmooth(ms);                               // before drawing: it can resize the canvas, which clears it
   ctx.setTransform(dpr * scale, 0, 0, dpr * scale, canvas.width / 2, canvas.height / 2);
   drawSky(ms / 1000);
   if (t >= 0) update(t);
-  if (t > ROSE_AT) { keepSmooth(ms); drawRose(t - ROSE_AT); }
+  if (t > ROSE_AT) drawRose(t - ROSE_AT);
   requestAnimationFrame(frame);
 })(performance.now());
 letter.addEventListener("click", () => {
