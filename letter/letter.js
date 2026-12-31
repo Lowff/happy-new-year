@@ -2,8 +2,8 @@
    THE LETTER
      1. she taps the letter, it opens and the message types itself
      2. a timer counts down
-     3. the letter bursts into stars that swirl into a rose, and the bud opens
-     4. constellation lines join the stars
+     3. the letter bursts into stars that swirl into a bouquet of roses, and the buds open
+     4. more stars write 2027 above it
    ========================================================================= */
 "use strict";
 
@@ -61,8 +61,8 @@ typePaint($("heart"), 66, 60, (x, y) => {
   return [205 + 50 * shine, 28 + 130 * shine, 48 + 120 * shine];
 });
 
-/* ---------- the rose, as points in 3D (z is up, y is towards the viewer) ---------- */
-const S = 128;                // size of the flower
+/* ---------- one rose, as points in 3D (z is up, y is towards the viewer) ---------- */
+const S = 128;                // size of the flower before it is scaled into the bouquet
 // A known rose formula: one long spiral sheet whose edge waves in and out to make about 30 petals.
 // q goes along the spiral (outside → heart), x from the centre to the rim.
 function rosePoint(x, q) {
@@ -74,89 +74,145 @@ function rosePoint(x, q) {
     curl: 1.95653 * x * x * (1.27689 * x - 1) ** 2,
   };
 }
-function rosePosition(p, open) {                                // open: 0 = bud, 1 = full bloom
+const TILT = 0.78, cosT = Math.cos(TILT), sinT = Math.sin(TILT);
+// → [screen x, screen y, closeness]. open: 0 = bud, 1 = full bloom. yaw: which side of the rose we see
+function roseOnScreen(p, open, yaw) {
   const phi = p.phi * lerp(0.3, 1, open), s = Math.sin(phi), c = Math.cos(phi);
-  const r = p.X * (p.x * s + p.curl * c) * S;
-  return [r * p.sin, r * p.cos, p.X * (p.x * c - p.curl * s) * S];
+  const r = p.X * (p.x * s + p.curl * c) * S, z = p.X * (p.x * c - p.curl * s) * S;
+  const x = r * (p.sin * Math.cos(yaw) - p.cos * Math.sin(yaw)), y = r * (p.sin * Math.sin(yaw) + p.cos * Math.cos(yaw));
+  return [x, y * sinT - z * cosT, y * cosT + z * sinT];
 }
-const stem = (z) => [9 * Math.sin(z / 95), 0, z];                // z from 0 (flower) down to -420
-// [height on the stem, direction around it, length]
-const LEAVES = [[-215, 0.3, 74], [-275, 3.35, 78]].flatMap(([z, dir, len]) => (
-  [[0, 1], [0.85, 0.72], [-0.85, 0.72]].map(([turn, k]) => ({ z, dir, turn, len: len * k }))
-));
-function leafPosition(leaf, u, v) {
-  const [bx, by, bz] = stem(leaf.z), a = leaf.dir + leaf.turn;
-  const w = leaf.len * 0.3 * Math.sin(Math.PI * Math.pow(u, 0.75)) * v, out = leaf.len * u;
-  return [
-    bx + 30 * Math.cos(leaf.dir) + out * Math.cos(a) - w * Math.sin(a),
-    by + 30 * Math.sin(leaf.dir) + out * Math.sin(a) + w * Math.cos(a),
-    bz + 22 + out * 0.42 - out * u * 0.35 + Math.abs(w) * 0.35,
-  ];
+const mix = (a, b, k) => a.map((v, i) => Math.round(clamp(lerp(v, b[i], k) / 255) * 255));
+
+const ACROSS = 5, ALONG = 238, PER_PETAL = 5;
+const grid = Array.from({ length: ALONG + 1 }, (_, i) => Array.from({ length: ACROSS + 1 }, (_, j) => rosePoint(j / ACROSS, i / ALONG)));
+const rimStars = Array.from({ length: 153 }, (_, i) => rosePoint(1, i / 153));
+const sparkle = Array.from({ length: 2600 }, () => ({ p: rosePoint(Math.sqrt(rnd()), Math.pow(rnd(), 1.35)), k: rnd() }));
+
+// three kinds of rose: [red, green, blue] in the shadows, in the light, and on the edges
+const KINDS = [
+  { dark: [34, 3, 14], light: [198, 26, 64], edge: [255, 185, 198], yaw: 0.2 },      // red
+  { dark: [92, 20, 50], light: [240, 122, 158], edge: [255, 226, 234], yaw: 1.5 },   // pink
+  { dark: [128, 66, 62], light: [252, 220, 204], edge: [255, 250, 242], yaw: 2.8 },  // ivory
+];
+KINDS.forEach((kind) => { kind.canvas = document.createElement("canvas"); });
+
+const BOX = { x: -170, y: -165, w: 340, h: 310 };                // room one rose needs
+const CELL = 4, COLS = 100, ROWS = 100, nearest = new Float32Array(COLS * ROWS);
+const cellOf = (p) => Math.floor(p[0] / CELL + COLS / 2) + COLS * Math.floor(p[1] / CELL + ROWS / 2);
+
+// paint one kind of rose on its own small canvas; the bouquet then reuses that picture
+function paintRose(kind, open, lines) {
+  const k = dpr * scale * 0.62, cv = kind.canvas, g = cv.getContext("2d");
+  cv.width = BOX.w * k; cv.height = BOX.h * k;                   // also clears it
+  g.setTransform(k, 0, 0, k, -BOX.x * k, -BOX.y * k);
+  g.lineJoin = "round";
+  const at = grid.map((row) => row.map((p) => roseOnScreen(p, open, kind.yaw)));
+  const tiles = [];
+  for (let i = 0; i < ALONG; i++) for (let j = 0; j < ACROSS; j++) {
+    const q = [at[i][j], at[i + 1][j], at[i + 1][j + 1], at[i][j + 1]];
+    const light = (0.1 + 0.9 * ((j + 0.5) / ACROSS) ** 2.8) * (0.35 + 0.65 * grid[i][j].X);
+    tiles.push({ q, light, rim: j === ACROSS - 1, depth: q[0][2] + q[1][2] + q[2][2] + q[3][2] });
+  }
+  tiles.sort((a, b) => a.depth - b.depth);                       // far ones first, so near petals cover them
+  nearest.fill(-1e9);
+  tiles.forEach(({ q, light, rim, depth }) => {
+    g.fillStyle = g.strokeStyle = `rgb(${mix(kind.dark, kind.light, light)})`;
+    g.lineWidth = 0.8;
+    g.beginPath();
+    q.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])));
+    g.closePath(); g.fill(); g.stroke();
+    // remember what is in front, so hidden stars stay hidden
+    const c = cellOf([(q[0][0] + q[2][0]) / 2, (q[0][1] + q[2][1]) / 2]);
+    for (const n of [c, c - 1, c + 1, c - COLS, c + COLS]) nearest[n] = Math.max(nearest[n], depth / 4);
+    if (!rim) return;
+    g.strokeStyle = `rgba(${kind.edge}, ${0.35 + 0.55 * lines})`;
+    g.lineWidth = 1.8;
+    g.beginPath(); g.moveTo(q[3][0], q[3][1]); g.lineTo(q[2][0], q[2][1]); g.stroke();
+  });
+  const seen = (p) => p[2] > nearest[cellOf(p)] - 14;
+  g.fillStyle = `rgba(${kind.edge}, .5)`;
+  sparkle.forEach((s) => {
+    const p = roseOnScreen(s.p, open, kind.yaw);
+    if (seen(p)) g.fillRect(p[0], p[1], 0.8 + 1.4 * s.k, 0.8 + 1.4 * s.k);
+  });
+  g.globalCompositeOperation = "lighter";
+  g.globalAlpha = lines;
+  rimStars.forEach((s, i) => {
+    const p = roseOnScreen(s, open, kind.yaw), r = i % PER_PETAL === 2 ? 10 : 6;
+    if (seen(p)) g.drawImage(glow, p[0] - r, p[1] - r, r * 2, r * 2);
+  });
 }
 
+/* ---------- the bouquet ---------- */
+const DOWN = 30;              // moves the bouquet and 2027 down, to centre them on the screen
+const TIE = [0, 175];         // where the ribbon holds the stems
+// kind (0 red, 1 pink, 2 ivory), position, size. Later ones are drawn in front.
+const ROSES = [
+  [2, 0, -152, 0.38], [0, -68, -128, 0.4], [1, 68, -128, 0.4],
+  [1, -112, -46, 0.4], [2, 112, -46, 0.4], [2, -62, 18, 0.38], [0, 64, 20, 0.4], [0, 0, -58, 0.5],
+].map(([kind, x, y, size]) => ({ kind: KINDS[kind], x, y, size, turn: x * 0.0035 }));
+// [x, y, direction (0 = up), length]
+const LEAVES = [
+  [-118, -92, -0.95, 62], [118, -92, 0.95, 62], [-128, 0, -1.7, 58], [128, 0, 1.7, 58],
+  [-88, 50, -2.1, 62], [88, 50, 2.1, 62], [-34, -178, -0.4, 52], [36, -178, 0.4, 52], [-24, 62, -2.7, 58], [24, 62, 2.7, 58],
+];
+// little white flowers between the roses
+const SPRIGS = [
+  [-150, -122], [-138, -150], [-112, -182], [-88, -196], [-58, -212], [150, -122], [138, -150], [112, -182], [88, -196], [58, -212],
+  [-172, -66], [172, -66], [-166, 30], [166, 30], [-14, -222], [16, -224],
+];
+const curve = (a, b, k) => [                                     // a stem, bending from a to b
+  lerp(lerp(a[0], a[0] + (b[0] - a[0]) * 0.15, k), lerp(a[0] + (b[0] - a[0]) * 0.15, b[0], k), k),
+  lerp(lerp(a[1], (a[1] + b[1]) / 2, k), lerp((a[1] + b[1]) / 2, b[1], k), k),
+];
+const stems = ROSES.map((r) => ({ from: TIE, to: [r.x, r.y + 20], w: 4 }))
+  .concat([-44, -26, -9, 9, 26, 44].map((x, i) => ({ from: TIE, to: [x, 250 - Math.abs(x) * 0.25 + (i % 2) * 5], w: 4 })));
+const leafEdge = ([x, y, dir, len], u, v) => {
+  const w = len * 0.23 * Math.sin(Math.PI * Math.pow(u, 0.75)) * v;
+  return [x + Math.sin(dir) * len * u + Math.cos(dir) * w, y - Math.cos(dir) * len * u + Math.sin(dir) * w];
+};
+
+/* ---------- "2027", drawn as constellations ---------- */
+const TWO = [[0, 0.24], [0.22, 0.03], [0.62, 0], [0.94, 0.2], [0.82, 0.48], [0.4, 0.76], [0, 1], [1, 1]];
+const ZERO = [[0.5, 0], [0.88, 0.16], [1, 0.5], [0.88, 0.84], [0.5, 1], [0.12, 0.84], [0, 0.5], [0.12, 0.16], [0.5, 0]];
+const SEVEN = [[0, 0], [0.5, 0.02], [1, 0], [0.7, 0.45], [0.42, 1]];
+const YEAR = [TWO, ZERO, TWO, SEVEN].map((digit, i) => digit.map(([x, y]) => [-122 + i * 67 + x * 43, -326 + y * 72]));
+
+/* ---------- the stars that fly from the letter to the bouquet ---------- */
 let points = [];
-function addPoint(place, rgb) {
-  // every star starts somewhere on the open letter
-  const onCard = rnd() < 0.5;
-  const [red, green, blue] = rgb.map((v) => Math.round(clamp(v / 255) * 255));
+function addPoint([x, y], rgb) {
+  const onCard = rnd() < 0.5, [red, green, blue] = mix(rgb, rgb, 0);
   points.push({
-    ...place, pixel: (255 << 24 | blue << 16 | green << 8 | red) >>> 0,        // the colour as one number, for drawDots
+    x, y, pixel: (255 << 24 | blue << 16 | green << 8 | red) >>> 0,          // the colour as one number, for drawDot
     x0: (rnd() - 0.5) * (onCard ? 274 : 300), y0: onCard ? -190 + rnd() * 165 : -27 + rnd() * 195,
     delay: rnd() * 1.1, ph: rnd() * TAU,
   });
 }
-for (let i = 0; i < 7000; i++) {
-  const q = Math.pow(rnd(), 1.35), x = Math.sqrt(rnd());
-  const light = (0.25 + 0.75 * x ** 3) * (0.85 + 0.35 * rnd());
-  addPoint({ rose: rosePoint(x, q) }, [lerp(105, 255, light), lerp(4, 96, light * x), lerp(26, 125, light)]);
-}
-for (let i = 0; i < 900; i++) {
-  const [x, y, z] = stem(-420 * rnd()), a = rnd() * TAU, l = 0.6 + 0.4 * rnd();
-  addPoint({ at: [x + 4 * Math.cos(a), y + 4 * Math.sin(a), z] }, [40 * l, 135 * l, 85 * l]);
-}
-LEAVES.forEach((leaf) => {
-  for (let i = 0; i < 420; i++) {
-    const v = rnd() * 2 - 1, l = (Math.abs(v) < 0.08 ? 1.35 : 0.65 + 0.4 * rnd());
-    addPoint({ at: leafPosition(leaf, rnd(), v) }, [45 * l, 150 * l, 92 * l]);
+ROSES.forEach((r) => {
+  for (let i = 0; i < 800; i++) {
+    const s = sparkle[Math.floor(rnd() * sparkle.length)], [x, y] = roseOnScreen(s.p, 0, r.kind.yaw);
+    addPoint([r.x + x * r.size, r.y + y * r.size], mix(r.kind.light, r.kind.edge, rnd() * 0.6));
   }
 });
-// the petals' surface: a grid of small tiles between the stars
-const ACROSS = 5, ALONG = 238;
-const grid = Array.from({ length: ALONG + 1 }, (_, i) => (
-  Array.from({ length: ACROSS + 1 }, (_, j) => ({ rose: rosePoint(j / ACROSS, i / ALONG) }))
-));
-const tiles = [];
-for (let i = 0; i < ALONG; i++) for (let j = 0; j < ACROSS; j++) {
-  const k = ((j + 0.5) / ACROSS) ** 2.8, petalEdge = grid[i][j].rose.X;
-  const l = (0.1 + 0.9 * k) * (0.35 + 0.65 * petalEdge);
-  tiles.push({
-    a: grid[i][j], b: grid[i + 1][j], c: grid[i + 1][j + 1], d: grid[i][j + 1], rim: j === ACROSS - 1,
-    rgb: `rgb(${Math.round(34 + 158 * l)}, ${Math.round(3 + 24 * l * l)}, ${Math.round(14 + 52 * l)})`,
-  });
-}
-
-// the constellation: chains of bright stars joined by lines
-const PER_PETAL = 5, NODES = Math.round(30.6 * PER_PETAL);
-const chains = [
-  { petal: true, nodes: Array.from({ length: NODES + 1 }, (_, i) => ({ rose: rosePoint(1, i / NODES) })) },
-  { stalk: 8, nodes: Array.from({ length: 8 }, (_, i) => ({ at: stem(-i * 60) })) },
-  ...LEAVES.map((leaf) => ({
-    leaf: true,
-    nodes: [[0, 0], [0.3, 1], [0.65, 1], [1, 0], [0.65, -1], [0.3, -1], [0, 0]].map(([u, v]) => ({ at: leafPosition(leaf, u, v) })),
-  })),
-  ...[[-215, 0], [-275, 3]].map(([z, i]) => ({ stalk: 3, nodes: [{ at: stem(z) }, { at: leafPosition(LEAVES[i], 0, 0) }] })),
-];
+stems.forEach((s) => { for (let i = 0; i < 70; i++) { const p = curve(s.from, s.to, rnd()); addPoint([p[0] + rnd() * 4 - 2, p[1]], [45, 150, 92]); } });
+LEAVES.forEach((l) => { for (let i = 0; i < 90; i++) addPoint(leafEdge(l, rnd(), rnd() * 2 - 1), [48, 160, 98]); });
+YEAR.forEach((digit) => {
+  for (let i = 0; i < 230; i++) {
+    const n = Math.floor(rnd() * (digit.length - 1)), k = rnd();
+    addPoint([lerp(digit[n][0], digit[n + 1][0], k) + rnd() * 4 - 2, lerp(digit[n][1], digit[n + 1][1], k) + rnd() * 4 - 2], [255, 214, 140]);
+  }
+});
+const twinkles = Array.from({ length: 34 }, () => points[Math.floor(rnd() * points.length)]);
 
 /* ---------- sky ---------- */
 const canvas = $("sky"), ctx = canvas.getContext("2d");
-const dust = Array.from({ length: 150 }, () => ({ x: rnd() - 0.5, y: rnd() - 0.5, r: 0.8 + rnd() * 1.6, ph: rnd() * TAU }));
-const falling = Array.from({ length: 16 }, () => ({ x: rnd() - 0.5, y: rnd(), v: 0.02 + rnd() * 0.035, r: 2 + rnd() * 3.5, ph: rnd() * TAU }));
 const glow = document.createElement("canvas");
 glow.width = glow.height = 48;
 {
   const g = glow.getContext("2d"), gr = g.createRadialGradient(24, 24, 0, 24, 24, 24);
-  gr.addColorStop(0, "#fff"); gr.addColorStop(0.18, "rgba(255, 235, 235, .85)");
-  gr.addColorStop(0.45, "rgba(255, 150, 170, .2)"); gr.addColorStop(1, "rgba(255, 120, 150, 0)");
+  gr.addColorStop(0, "#fff"); gr.addColorStop(0.18, "rgba(255, 240, 235, .85)");
+  gr.addColorStop(0.45, "rgba(255, 190, 190, .2)"); gr.addColorStop(1, "rgba(255, 170, 190, 0)");
   g.fillStyle = gr; g.fillRect(0, 0, 48, 48);
 }
 // thousands of dots are written straight into one picture: much faster than drawing them one by one
@@ -168,6 +224,38 @@ function drawDot(x, y, pixel) {
   if (left < 0 || top < 0 || left + size > w || top + size > dots.height) return;
   for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) pixels[(top + j) * w + left + i] = pixel;
 }
+
+const bell = () => (rnd() + rnd() + rnd() + rnd() - 2) / 2;      // random, but mostly near 0
+const TINTS = ["255, 255, 255", "190, 210, 255", "255, 224, 190", "255, 200, 214"];
+const skyStars = Array.from({ length: 2600 }, (_, i) => {
+  const milky = i % 5 < 3, along = rnd() * 1.6 - 0.8;            // more than half of them form the Milky Way
+  return {
+    x: milky ? along * 0.75 + bell() * 0.35 : rnd() - 0.5, y: milky ? -along * 0.9 + bell() * 0.26 : rnd() - 0.5,
+    r: 0.35 + 0.95 * rnd() ** 4, a: 0.25 + 0.75 * rnd(), tint: TINTS[Math.floor(rnd() * 4)],
+  };
+});
+const bright = Array.from({ length: 130 }, () => ({ x: rnd() - 0.5, y: rnd() - 0.5, r: 1.6 + 4.2 * rnd() ** 3, ph: rnd() * TAU }));
+const falling = Array.from({ length: 9 }, () => ({ x: rnd() - 0.5, y: rnd(), v: 0.02 + rnd() * 0.035, r: 2 + rnd() * 3, ph: rnd() * TAU }));
+const night = document.createElement("canvas");                 // the still part of the sky, painted once
+function paintNight() {
+  night.width = canvas.width; night.height = canvas.height;
+  const g = night.getContext("2d");
+  g.setTransform(dpr * scale, 0, 0, dpr * scale, night.width / 2, night.height / 2);
+  const bg = g.createLinearGradient(0, -vh / 2, 0, vh / 2);
+  bg.addColorStop(0, "#060a24"); bg.addColorStop(0.55, "#120c2c"); bg.addColorStop(1, "#070618");
+  g.fillStyle = bg; g.fillRect(-vw / 2, -vh / 2, vw, vh);
+  g.globalCompositeOperation = "lighter";
+  [[0, 0, 0.5, "96, 64, 170"], [0.3, -0.33, 0.42, "60, 84, 190"], [-0.3, 0.33, 0.42, "150, 56, 120"], [0.12, -0.14, 0.3, "180, 90, 130"]].forEach(([x, y, r, tint]) => {
+    const R = r * Math.max(vw, vh * 0.7), c = g.createRadialGradient(x * vw, y * vh, 0, x * vw, y * vh, R);
+    c.addColorStop(0, `rgba(${tint}, .26)`); c.addColorStop(1, `rgba(${tint}, 0)`);
+    g.fillStyle = c; g.fillRect(-vw / 2, -vh / 2, vw, vh);
+  });
+  skyStars.forEach((s) => {
+    g.fillStyle = `rgba(${s.tint}, ${s.a})`;
+    g.beginPath(); g.arc(s.x * vw, s.y * vh, s.r, 0, TAU); g.fill();
+  });
+}
+
 let dpr = 1, scale = 1, vw = 400, vh = 760;
 let sharpness = 2;
 function resize() {
@@ -178,137 +266,145 @@ function resize() {
   dots.width = canvas.width; dots.height = canvas.height;
   image = dctx.createImageData(dots.width, dots.height);
   pixels = new Uint32Array(image.data.buffer);
+  KINDS.forEach((kind) => { kind.painted = null; });
+  paintNight();
 }
 addEventListener("resize", resize);
 resize();
 
-/* ---------- drawing the rose ---------- */
-const TILT = 0.78, cosT = Math.cos(TILT), sinT = Math.sin(TILT), ROSE_Y = -80;
-let yawSin = 0, yawCos = 1;
-function project([x, y, z]) {                                    // 3D → [screen x, screen y, closeness]
-  const rx = x * yawCos - y * yawSin, ry = x * yawSin + y * yawCos;
-  return [rx, ROSE_Y - z * cosT + ry * sinT, ry * cosT + z * sinT];
-}
-// what is in front hides what is behind: remember the closest star in each small square of the screen
-const CELL = 4, COLS = 110, ROWS = 200, nearest = new Float32Array(COLS * ROWS);
-const cellOf = (x, y) => Math.floor(x / CELL + COLS / 2) + COLS * Math.floor(y / CELL + ROWS / 2);
-const visible = (p, slack) => p[2] > nearest[cellOf(p[0], p[1])] - slack;
-
-const layer = document.createElement("canvas"), lctx = layer.getContext("2d");
-const BOX = { x: -170, y: -240, w: 340, h: 300 };              // the part of the screen the flower fills
-function drawPetals(open, lines) {
-  const k = dpr * scale;
-  layer.width = BOX.w * k; layer.height = BOX.h * k;             // also clears it
-  lctx.setTransform(k, 0, 0, k, -BOX.x * k, -BOX.y * k);
-  lctx.lineJoin = "round";
-  grid.forEach((row) => row.forEach((p) => {
-    if (p.open !== open) { p.at = rosePosition(p.rose, open); p.open = open; }
-    p.s = project(p.at);
-  }));
-  tiles.forEach((q) => { q.depth = q.a.s[2] + q.b.s[2] + q.c.s[2] + q.d.s[2]; });
-  tiles.sort((p, q) => p.depth - q.depth);                       // far ones first, so near petals cover them
-  tiles.forEach(({ a, b, c, d, rim, rgb }) => {
-    lctx.fillStyle = lctx.strokeStyle = rgb;
-    lctx.lineWidth = 0.7;
-    lctx.beginPath();
-    lctx.moveTo(a.s[0], a.s[1]); lctx.lineTo(b.s[0], b.s[1]); lctx.lineTo(c.s[0], c.s[1]); lctx.lineTo(d.s[0], d.s[1]);
-    lctx.closePath(); lctx.fill(); lctx.stroke();
-    if (!rim) return;
-    lctx.strokeStyle = `rgba(255, 185, 198, ${0.3 + 0.6 * lines})`;
-    lctx.lineWidth = 1.1;
-    lctx.beginPath(); lctx.moveTo(d.s[0], d.s[1]); lctx.lineTo(c.s[0], c.s[1]); lctx.stroke();
-  });
-}
-
-function drawRose(t) {
-  const open = smooth((t - BLOOM[0]) / BLOOM[1]), lines = smooth((t - LINES[0]) / LINES[1]);
-  const yaw = 0.4 * Math.sin(t * 0.4);                           // sways, so the leaves stay on each side
-  yawSin = Math.sin(yaw); yawCos = Math.cos(yaw);
-  const where = (p) => project(p.rose ? rosePosition(p.rose, open) : p.at);
-
-  nearest.fill(-1e9);
-  points.forEach((p) => {
-    if (p.rose && p.open !== open) { p.at = rosePosition(p.rose, open); p.open = open; }   // only while it is opening
-    p.s = project(p.at);
-    const c = cellOf(p.s[0], p.s[1]), d = p.s[2];
-    if (d > nearest[c]) nearest[c] = d;
-    if (d > nearest[c - 1]) nearest[c - 1] = d;
-    if (d > nearest[c + 1]) nearest[c + 1] = d;
-    if (d > nearest[c - COLS]) nearest[c - COLS] = d;
-    if (d > nearest[c + COLS]) nearest[c + COLS] = d;
-  });
-
-  const solid = smooth((t - 1.9) / 1.8);                         // the petals appear once the stars have landed
-  if (solid > 0) {
-    chains.forEach((chain) => {
-      if (chain.petal) return;
-      ctx.fillStyle = ctx.strokeStyle = `rgba(16, 66, 42, ${0.8 * solid})`;
-      ctx.lineWidth = chain.stalk;
-      ctx.beginPath();
-      chain.nodes.forEach((n) => { const p = where(n); ctx.lineTo(p[0], p[1]); });
-      if (chain.leaf) ctx.fill(); else ctx.stroke();
-    });
-    drawPetals(open, lines);
-    ctx.globalAlpha = solid;
-    ctx.drawImage(layer, BOX.x, BOX.y, BOX.w, BOX.h);
-  }
-
-  pixels.fill(0);
-  points.forEach((p) => {
-    const k = smooth((t - p.delay) / 2.3);
-    let [x, y] = p.s;
-    if (k < 1) {                                                 // still flying: swirl from the letter to the rose
-      const swirl = Math.sin(k * Math.PI);
-      x = lerp(p.x0 / scale, x, k) + 75 * swirl * Math.cos(p.ph + t * 3.2);
-      y = lerp(p.y0 / scale, y, k) + 34 * swirl * Math.sin(p.ph + t * 3.2);
-    } else if (!visible(p.s, 9)) return;
-    drawDot(x, y, p.pixel);
-  });
-  dctx.putImageData(image, 0, 0);
-  ctx.globalAlpha = 1 - 0.2 * lines;                             // let the constellation stand out
-  ctx.drawImage(dots, -vw / 2, -vh / 2, vw, vh);
+function star(x, y, r, alpha) {
+  ctx.globalAlpha = clamp(alpha);
+  ctx.drawImage(glow, x - r, y - r, r * 2, r * 2);
   ctx.globalAlpha = 1;
-
-  if (lines <= 0) return;
-  ctx.globalCompositeOperation = "lighter";
-  chains.forEach((chain) => {
-    const at = chain.nodes.map(where), seen = at.map((p) => visible(p, 20));
-    ctx.strokeStyle = `rgba(170, 255, 215, ${0.6 * lines})`;
-    ctx.lineWidth = 0.9;
-    ctx.beginPath();
-    at.forEach((p, i) => {
-      if (chain.petal || !i || !seen[i] || !seen[i - 1]) return;
-      const q = at[i - 1];
-      ctx.moveTo(q[0], q[1]); ctx.lineTo(lerp(q[0], p[0], lines), lerp(q[1], p[1], lines));
-    });
-    ctx.stroke();
-    at.forEach((p, i) => {
-      if (!seen[i]) return;
-      const r = (i % PER_PETAL === 2 || !chain.petal ? 5 : 3) * (0.85 + 0.2 * Math.sin(t * 2.5 + i * 1.7));
-      ctx.globalAlpha = lines;
-      ctx.drawImage(glow, p[0] - r, p[1] - r, r * 2, r * 2);
-      ctx.globalAlpha = 1;
-    });
-  });
-  ctx.globalCompositeOperation = "source-over";
 }
-
 function drawSky(now) {
-  const bg = ctx.createRadialGradient(0, 0, 10, 0, 0, Math.hypot(vw, vh) / 2);
-  bg.addColorStop(0, "#170a18"); bg.addColorStop(0.55, "#090714"); bg.addColorStop(1, "#04040c");
-  ctx.fillStyle = bg; ctx.fillRect(-vw / 2, -vh / 2, vw, vh);
-  dust.forEach((s) => {
-    ctx.globalAlpha = 0.45 + 0.35 * Math.sin(now * 1.6 + s.ph);
-    ctx.drawImage(glow, s.x * vw - s.r, s.y * vh - s.r, s.r * 2, s.r * 2);
+  ctx.drawImage(night, -vw / 2, -vh / 2, vw, vh);
+  bright.forEach((s) => {
+    const a = 0.6 + 0.4 * Math.sin(now * 1.7 + s.ph), x = s.x * vw, y = s.y * vh;
+    star(x, y, s.r, a);
+    if (s.r < 4) return;                                         // the biggest ones sparkle in a cross
+    ctx.strokeStyle = `rgba(255, 240, 235, ${0.5 * a})`; ctx.lineWidth = 0.6;
+    ctx.beginPath(); ctx.moveTo(x - s.r * 1.7, y); ctx.lineTo(x + s.r * 1.7, y); ctx.moveTo(x, y - s.r * 1.7); ctx.lineTo(x, y + s.r * 1.7); ctx.stroke();
   });
-  ctx.globalAlpha = 0.6; ctx.fillStyle = "#8e1730";              // falling rose petals
+  ctx.globalAlpha = 0.6; ctx.fillStyle = "#a3203f";              // falling rose petals
   falling.forEach((p) => {
     const y = ((p.y + p.v * now) % 1.1 - 0.55) * vh;
     ctx.beginPath();
-    ctx.ellipse(p.x * vw + 16 * Math.sin(now * 0.7 + p.ph), y, p.r, p.r * (0.35 + 0.3 * Math.sin(now + p.ph)), now * 0.6 + p.ph, 0, TAU);
+    ctx.ellipse(p.x * vw + 16 * Math.sin(now * 0.7 + p.ph), y, p.r, p.r * (0.35 + 0.3 * Math.abs(Math.sin(now + p.ph))), now * 0.6 + p.ph, 0, TAU);
     ctx.fill();
   });
   ctx.globalAlpha = 1;
+}
+
+/* ---------- drawing the bouquet ---------- */
+function trace(pts) {
+  ctx.beginPath();
+  pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+}
+const steps = (n, f) => Array.from({ length: n + 1 }, (_, i) => f(i / n));
+
+function drawGreens(lines) {
+  stems.forEach((s) => {
+    const pts = steps(14, (k) => curve(s.from, s.to, k));
+    trace(pts); ctx.strokeStyle = "#17573a"; ctx.lineWidth = s.w; ctx.stroke();
+    ctx.strokeStyle = `rgba(150, 245, 200, ${0.2 + 0.4 * lines})`; ctx.lineWidth = 0.8; ctx.stroke();
+  });
+  SPRIGS.forEach((p) => {
+    trace(steps(12, (k) => curve(TIE, p, k)));
+    ctx.strokeStyle = "rgba(120, 200, 165, .4)"; ctx.lineWidth = 0.8; ctx.stroke();
+  });
+  LEAVES.forEach((l) => {
+    trace([...steps(12, (u) => leafEdge(l, u, 1)), ...steps(12, (u) => leafEdge(l, 1 - u, -1))]);
+    ctx.fillStyle = "#17573a"; ctx.fill();
+    ctx.strokeStyle = `rgba(150, 245, 200, ${0.3 + 0.5 * lines})`; ctx.lineWidth = 0.9; ctx.stroke();
+    trace([leafEdge(l, 0, 0), leafEdge(l, 1, 0)]); ctx.stroke();
+    [0.35, 0.6].forEach((u) => { trace([leafEdge(l, u, 0.95), leafEdge(l, u - 0.15, 0), leafEdge(l, u, -0.95)]); ctx.stroke(); });
+    star(...leafEdge(l, 1, 0), 5, lines);
+  });
+  SPRIGS.forEach(([x, y]) => [[0, 0, 7], [-7, 5, 5], [7, 4, 5], [1, -8, 4.5]].forEach(([a, b, r]) => star(x + a, y + b, r, 0.9)));
+}
+function drawRibbon() {
+  ctx.save();
+  ctx.translate(TIE[0], TIE[1]);
+  ctx.strokeStyle = "rgba(255, 215, 222, .85)"; ctx.lineWidth = 0.9;
+  [-1, 1].forEach((side) => {
+    const g = ctx.createLinearGradient(0, 0, side * 50, 10);
+    g.addColorStop(0, "#7d0f2b"); g.addColorStop(1, "#d33a5e");
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.moveTo(0, 0);                           // tail
+    ctx.bezierCurveTo(side * 14, 22, side * 22, 38, side * 42, 68); ctx.lineTo(side * 34, 66); ctx.lineTo(side * 27, 73);
+    ctx.bezierCurveTo(side * 14, 44, side * 6, 26, 0, 0); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, 0);                           // loop
+    ctx.bezierCurveTo(side * 18, -26, side * 54, -26, side * 52, -2); ctx.bezierCurveTo(side * 50, 18, side * 18, 14, 0, 0);
+    ctx.fill(); ctx.stroke();
+  });
+  ctx.fillStyle = "#c22b4f";
+  ctx.beginPath(); ctx.ellipse(0, 0, 9, 7.5, 0, 0, TAU); ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+function drawYear(k, t) {                                        // k: 0 → 1, the lines are being drawn
+  ctx.save();
+  ctx.lineCap = ctx.lineJoin = "round";
+  YEAR.forEach((digit) => {
+    const reach = k * (digit.length - 1), whole = Math.floor(reach), pts = digit.slice(0, whole + 1);
+    if (whole < digit.length - 1) pts.push([lerp(digit[whole][0], digit[whole + 1][0], reach - whole), lerp(digit[whole][1], digit[whole + 1][1], reach - whole)]);
+    trace(pts);
+    [[11, 0.1], [5, 0.22], [1.8, 0.95]].forEach(([w, a]) => { ctx.strokeStyle = `rgba(255, 214, 140, ${a})`; ctx.lineWidth = w; ctx.stroke(); });
+    digit.slice(0, whole + 1).forEach(([x, y], i) => star(x, y, 8 + 1.5 * Math.sin(t * 2.4 + i * 1.9 + x), 1));
+  });
+  ctx.restore();
+}
+
+function growFromRibbon(k, draw) {
+  ctx.save();
+  ctx.translate(TIE[0], TIE[1]); ctx.scale(k, k); ctx.translate(-TIE[0], -TIE[1]);
+  draw();
+  ctx.restore();
+}
+
+function drawFlyingStars(t, alpha) {
+  pixels.fill(0);
+  points.forEach((p) => {
+    const k = smooth((t - p.delay) / 2.3), swirl = Math.sin(k * Math.PI);
+    drawDot(
+      lerp(p.x0 / scale, p.x, k) + 75 * swirl * Math.cos(p.ph + t * 3.2),
+      lerp(p.y0 / scale - DOWN, p.y, k) + 34 * swirl * Math.sin(p.ph + t * 3.2), p.pixel);
+  });
+  dctx.putImageData(image, 0, 0);
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(dots, -vw / 2, -vh / 2, vw, vh);
+  ctx.globalAlpha = 1;
+}
+
+function drawBouquet(t) {
+  const open = smooth((t - BLOOM[0]) / BLOOM[1]), lines = smooth((t - LINES[0]) / LINES[1]);
+  const solid = smooth((t - 2.2) / 1.5);                         // the flowers appear once the stars have landed
+  if (solid > 0) {
+    // repaint at most one kind of rose per frame while they open: lighter for the phone
+    const wanted = open + lines, late = KINDS.filter((kind) => kind.painted !== wanted);
+    const missing = late.filter((kind) => kind.painted === null);
+    (missing.length ? missing : late.sort((a, b) => a.painted - b.painted).slice(0, 1)).forEach((kind) => {
+      paintRose(kind, open, lines); kind.painted = wanted;
+    });
+    ctx.save();
+    ctx.translate(TIE[0], TIE[1]); ctx.rotate(0.018 * Math.sin(t * 0.7)); ctx.translate(-TIE[0], -TIE[1]);
+    growFromRibbon(solid, () => drawGreens(lines));
+    ROSES.forEach((r) => {
+      ctx.save();
+      ctx.translate(r.x, r.y); ctx.rotate(r.turn); ctx.scale(r.size, r.size);
+      ctx.globalAlpha = solid;
+      ctx.drawImage(r.kind.canvas, BOX.x, BOX.y, BOX.w, BOX.h);
+      ctx.restore();
+    });
+    growFromRibbon(solid, drawRibbon);
+    ctx.globalCompositeOperation = "lighter";
+    twinkles.forEach((p) => star(p.x, p.y, 7, lines * Math.max(0, Math.sin(t * 1.5 + p.ph)) ** 6));
+    ctx.restore();
+  }
+  const flying = 1 - smooth((t - 3.6) / 1.4);
+  if (flying > 0) drawFlyingStars(t, flying);
+  const year = smooth((t - 3.2) / 2.6);
+  if (year > 0) drawYear(year, t);
 }
 
 /* ---------- the story ---------- */
@@ -346,7 +442,7 @@ function keepSmooth(ms) {
   ctx.setTransform(dpr * scale, 0, 0, dpr * scale, canvas.width / 2, canvas.height / 2);
   drawSky(ms / 1000);
   if (t >= 0) update(t);
-  if (t > ROSE_AT) drawRose(t - ROSE_AT);
+  if (t > ROSE_AT) { ctx.translate(0, DOWN); drawBouquet(t - ROSE_AT); }
   requestAnimationFrame(frame);
 })(performance.now());
 letter.addEventListener("click", () => {
